@@ -1,0 +1,31 @@
+name: Terbitkan halaman
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir _site && cp index.html sw.js manifest.webmanifest icon-192.png icon-512.png _site/
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - uses: actions/deploy-pages@v4
+  cek:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cek alamat live berisi versi speech-to-text
+        run: |
+          U=https://bayu556.github.io/latihan-bercerita/
+          for i in $(seq 1 20); do
+            P=$(curl -fsSL "$U?t=$RANDOM") && grep -q 'id="copy"' <<<"$P" && grep -q SpeechRecognition <<<"$P" && { echo "LIVE $U"; exit 0; }
+            sleep 15
+          done
+          exit 1
