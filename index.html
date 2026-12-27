@@ -20,7 +20,8 @@ section{background:var(--card);border:3px solid var(--ink);border-radius:22px;bo
 h1,h2{margin:0;font-size:20px}#time{font-size:64px;font-weight:800;font-variant-numeric:tabular-nums}
 button{font:800 16px Figtree,system-ui,sans-serif;color:var(--ink);background:var(--card);border:3px solid var(--ink);border-radius:99px;box-shadow:2px 3px 0 var(--ink);padding:9px 18px;cursor:pointer}
 button:disabled{opacity:.45}.row{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
-#go{background:var(--pink);width:100%;margin-top:12px}
+#go{background:var(--pink);width:100%;margin-top:12px;padding:16px;font-size:19px}#go.on{background:var(--red)}#go.on::after{content:' ●';animation:k 1s steps(2) infinite}@keyframes k{50%{opacity:0}}
+#warn{background:var(--yel)}#live{min-height:1.6em;opacity:.7;font-style:italic}[hidden]{display:none!important}
 textarea,#marked{width:100%;min-height:180px;font:inherit;color:inherit;background:transparent;border:2px dashed var(--ink);border-radius:14px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 mark{color:inherit;border-radius:5px}.tidak{background:var(--red)}.ulang{background:var(--yel)}
 .note{border-top:2px solid var(--ink);padding:8px 0}p{margin:8px 0}
@@ -29,10 +30,11 @@ mark{color:inherit;border-radius:5px}.tidak{background:var(--red)}.ulang{backgro
 <div id="time">05:00</div>
 <div class="row"><button id="min" aria-label="Kurangi 1 menit">−</button><span id="dur">5 menit</span><button id="plus" aria-label="Tambah 1 menit">+</button></div>
 <button id="go">🎙️ Mulai bercerita</button><p id="status" role="status"></p></section>
-<section><h2>Teks ceritamu</h2><p id="live"></p>
+<section id="warn" role="alert" hidden></section>
+<section><h2>Teks ceritamu</h2><p id="live" aria-live="polite"></p>
 <textarea id="text" placeholder="Teks ceritamu muncul di sini. Kamu juga bisa mengetik atau memakai mikrofon di keyboard HP."></textarea>
 <div id="marked" hidden></div>
-<p class="row"><button id="check">Cek kata pengisi</button><button id="edit" hidden>Ubah teks</button><button id="clear">Hapus</button></p></section>
+<p class="row"><button id="check">Cek kata pengisi</button><button id="edit" hidden>Ubah teks</button><button id="copy">📋 Salin</button><button id="save">💾 Simpan</button><button id="clear">Hapus</button></p><p id="note" role="status"></p></section>
 <section id="result" hidden><h2 id="score"></h2><p id="summary"></p>
 <p><mark class="ulang">Kuning: diulang atau kata pengisi</mark></p><div id="notes"></div></section>
 </main>
@@ -47,23 +49,39 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function listen(){
   rec=new SR();rec.lang='id-ID';rec.interimResults=true;
   rec.onresult=e=>{let temp='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];
-    if(r.isFinal)$('text').value+=($('text').value?' ':'')+r[0].transcript.trim();else temp+=r[0].transcript}
+    if(r.isFinal){$('text').value+=($('text').value?' ':'')+r[0].transcript.trim();keep();$('text').scrollTop=$('text').scrollHeight}else temp+=r[0].transcript}
     $('live').textContent=temp};
-  rec.onerror=e=>{if(!['no-speech','aborted'].includes(e.error)){stop();say('Mikrofon tidak bisa dipakai di sini. Buka lewat Chrome, atau pakai mikrofon di keyboard untuk mengisi kotak teks.')}};
+  rec.onerror=e=>{if(['no-speech','aborted'].includes(e.error))return;stop();say(({
+    'not-allowed':'Izin mikrofon ditolak. Izinkan mikrofon di pengaturan situs atau aplikasi, lalu coba lagi.',
+    'audio-capture':'Mikrofon tidak ditemukan atau sedang dipakai aplikasi lain.',
+    network:'Pengenal suara butuh internet. Cek koneksimu, lalu coba lagi.',
+    'language-not-supported':'Bahasa Indonesia belum didukung di browser ini.'
+  })[e.error]||'Suara tidak bisa diubah jadi teks di sini. Buka lewat Chrome, atau pakai mikrofon di keyboard.')};
   rec.onend=()=>{if(on)setTimeout(()=>{if(on)listen()},200)};
   try{rec.start()}catch(e){stop();say('Mikrofon gagal dimulai. Coba lagi.')}
 }
 function start(){
-  showEditor();on=true;if(left<=0)left=mins*60;endAt=Date.now()+left*1000;
-  $('go').textContent='⏹️ Berhenti';say('');
+  showEditor();$('note').textContent='';on=true;if(left<=0)left=mins*60;endAt=Date.now()+left*1000;
+  $('go').textContent='⏹️ Berhenti';
   tick=setInterval(()=>{left=Math.max(0,Math.round((endAt-Date.now())/1000));$('time').textContent=fmt(left);if(!left){stop();say('Waktu habis. Sekarang cek ceritamu.')}},250);
-  if(SR)listen();else say('Browser ini belum bisa mengubah suara jadi teks. Pakai Chrome, atau mikrofon di keyboard.');
+  $('go').classList.add('on');say('Mendengarkan… silakan bercerita.');
+  if(SR)listen();else say('Timer berjalan. Isi teks dengan mikrofon di keyboard.');
 }
-function stop(){on=false;clearInterval(tick);$('go').textContent='🎙️ Mulai bercerita';$('live').textContent='';try{rec&&rec.stop()}catch(e){}}
+function stop(){if(on)say('Rekaman berhenti.');on=false;clearInterval(tick);$('go').classList.remove('on');$('go').textContent='🎙️ Mulai bercerita';$('live').textContent='';try{rec&&rec.stop()}catch(e){}}
+if(!SR){$('warn').hidden=false;$('warn').textContent='⚠️ Browser ini tidak mendukung suara jadi teks. Buka aplikasi lewat Google Chrome, atau ketuk kotak teks lalu pakai mikrofon di keyboard HP.'}
+const note=m=>$('note').textContent=m;
+function keep(){try{localStorage.setItem('cerita',$('text').value)}catch(e){}}
+try{$('text').value=localStorage.getItem('cerita')||''}catch(e){}
+$('text').oninput=keep;
+$('copy').onclick=async()=>{const t=$('text').value.trim();if(!t)return note('Belum ada teks.');
+  try{await navigator.clipboard.writeText(t);note('Teks tersalin.')}catch(e){showEditor();$('text').select();note(document.execCommand('copy')?'Teks tersalin.':'Gagal menyalin. Tekan lama teksnya, lalu pilih Salin.')}};
+$('save').onclick=()=>{const t=$('text').value.trim();if(!t)return note('Belum ada teks.');keep();
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain;charset=utf-8'}));
+  a.download='cerita-'+new Date().toLocaleDateString('sv')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);note('Disimpan ke folder Unduhan.')};
 $('go').onclick=()=>on?stop():start();
 function showEditor(){$('text').hidden=false;$('marked').hidden=true;$('edit').hidden=true;$('result').hidden=true}
 $('edit').onclick=showEditor;
-$('clear').onclick=()=>{if(busy)return;stop();$('text').value='';showEditor();left=mins*60;$('time').textContent=fmt(left);say('')};
+$('clear').onclick=()=>{if(busy)return;stop();$('text').value='';keep();note('');showEditor();left=mins*60;$('time').textContent=fmt(left);say('')};
 const ai=window.claude?window.claude.use('sample'):Promise.resolve(null);
 $('check').onclick=async()=>{
   stop();const text=$('text').value.trim();
